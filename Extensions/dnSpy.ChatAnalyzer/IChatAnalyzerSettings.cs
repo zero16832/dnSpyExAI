@@ -18,8 +18,13 @@
 
 namespace dnSpy.ChatAnalyzer {
 	public interface IChatAnalyzerSettings {
+		string Provider { get; set; }
 		string OpenAIApiKey { get; set; }
 		string OpenAIModel { get; set; }
+		string ClaudeApiKey { get; set; }
+		string ClaudeModel { get; set; }
+		string GeminiApiKey { get; set; }
+		string GeminiModel { get; set; }
 		int MaxTokens { get; set; }
 		double Temperature { get; set; }
 		bool IsConfigured { get; }
