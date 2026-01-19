@@ -57,6 +57,40 @@ namespace dnSpy.ChatAnalyzer {
 			set => GetSection().Attribute(nameof(OpenAIModel), value ?? "gpt-5");
 		}
 
+		public string ClaudeApiKey {
+			get => GetSection().Attribute<string>(nameof(ClaudeApiKey));
+			set => GetSection().Attribute(nameof(ClaudeApiKey), value ?? string.Empty);
+		}
+
+		public string ClaudeModel {
+			get {
+				var value = GetSection().Attribute<string>(nameof(ClaudeModel));
+				return string.IsNullOrEmpty(value) ? "claude-3-5-sonnet-20240620" : value;
+			}
+			set => GetSection().Attribute(nameof(ClaudeModel), value ?? "claude-3-5-sonnet-20240620");
+		}
+
+		public string GeminiApiKey {
+			get => GetSection().Attribute<string>(nameof(GeminiApiKey));
+			set => GetSection().Attribute(nameof(GeminiApiKey), value ?? string.Empty);
+		}
+
+		public string GeminiModel {
+			get {
+				var value = GetSection().Attribute<string>(nameof(GeminiModel));
+				return string.IsNullOrEmpty(value) ? "gemini-1.5-pro" : value;
+			}
+			set => GetSection().Attribute(nameof(GeminiModel), value ?? "gemini-1.5-pro");
+		}
+
+		public string Provider {
+			get {
+				var value = GetSection().Attribute<string>(nameof(Provider));
+				return string.IsNullOrEmpty(value) ? "OpenAI" : value;
+			}
+			set => GetSection().Attribute(nameof(Provider), value ?? "OpenAI");
+		}
+
 		public int MaxTokens {
 			get {
 				try {
@@ -81,7 +115,15 @@ namespace dnSpy.ChatAnalyzer {
 			set => GetSection().Attribute(nameof(Temperature), value);
 		}
 
-		public bool IsConfigured => !string.IsNullOrWhiteSpace(OpenAIApiKey);
+		public bool IsConfigured {
+			get {
+				return Provider switch {
+					"Claude" => !string.IsNullOrWhiteSpace(ClaudeApiKey),
+					"Gemini" => !string.IsNullOrWhiteSpace(GeminiApiKey),
+					_ => !string.IsNullOrWhiteSpace(OpenAIApiKey),
+				};
+			}
+		}
 	}
 
 	// Fallback mock settings section for error cases

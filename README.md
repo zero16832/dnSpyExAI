@@ -1,6 +1,6 @@
 # dnSpyExAI
 
-**dnSpyExAI** is an enhanced version of [dnSpyEx](https://github.com/dnSpyEx/dnSpy) featuring the **ChatAnalyzer** extension - an AI-powered security analysis tool that leverages OpenAI's GPT models to analyze .NET assemblies for vulnerabilities and cheat detection.
+**dnSpyExAI** is an enhanced version of [dnSpyEx](https://github.com/dnSpyEx/dnSpy) featuring the **ChatAnalyzer** extension - an AI-powered security analysis tool that leverages OpenAI, Claude, and Gemini models to analyze .NET assemblies for vulnerabilities and cheat detection.
 
 ## New Features: ChatAnalyzer Extension
 
@@ -41,13 +41,13 @@ cd dnSpyExAI/dnSpy-master
 ## 🤖 ChatAnalyzer Setup
 
 ### Prerequisites
-- OpenAI API key (for GPT-5, GPT-4, or compatible models)
+- OpenAI, Claude, or Gemini API key (for GPT-5/4.1/4o, Claude 3, or Gemini 1.5 models)
 - .NET Framework 4.8 or .NET 8.0
 
 ### Configuration
 1. **Launch dnSpy** and open any .NET assembly
 2. **Open ChatAnalyzer Settings** via the context menu in the document viewer
-3. **Configure your OpenAI API key** and preferred model (GPT-5 recommended)
+3. **Configure your AI provider API key** and preferred model (GPT-5 recommended)
 4. **Choose analysis type:**
    - **Vulnerability Detection** - Security assessment and exploit analysis
    - **Cheat Detection** - Gaming security and anti-cheat analysis

@@ -72,9 +72,9 @@ namespace dnSpy.ChatAnalyzer {
 
 			public async Task<string> AnalyzeCodeAsync(string userMessage, TreeNodeData[]? selectedNodes) {
 		try {
-			// Check if OpenAI is configured
+			// Check if provider is configured
 			if (!settings.IsConfigured) {
-				return "❌ **OpenAI API not configured**\n\nPlease go to Chat Analyzer Settings to configure your OpenAI API key.";
+				return $"❌ **{GetProviderDisplayName()} API not configured**\n\nPlease go to Chat Analyzer Settings to configure your {GetProviderDisplayName()} API key.";
 			}
 
 			// If no nodes provided, get currently selected nodes from dnSpy
@@ -86,8 +86,8 @@ namespace dnSpy.ChatAnalyzer {
 				// Create the prompt for AI analysis
 				var prompt = CreateAnalysisPrompt(userMessage, codeInfo);
 				
-				// Call OpenAI API
-				var response = await CallOpenAIAsync(prompt);
+				// Call AI provider API
+				var response = await CallProviderAsync(prompt);
 				
 				return response;
 			}
@@ -522,9 +522,17 @@ Provide thorough technical analysis focused exclusively on HIGH/CRITICAL securit
 
 		
 
+		private async Task<string> CallProviderAsync(string prompt) {
+			return settings.Provider switch {
+				"Claude" => await CallClaudeAsync(prompt),
+				"Gemini" => await CallGeminiAsync(prompt),
+				_ => await CallOpenAIAsync(prompt),
+			};
+		}
+
 		private async Task<string> CallOpenAIAsync(string prompt) {
 		try {
-			if (!settings.IsConfigured) {
+			if (string.IsNullOrWhiteSpace(settings.OpenAIApiKey)) {
 				return "❌ **OpenAI API not configured**\n\nPlease configure your OpenAI API key in settings.";
 			}
 
@@ -540,12 +548,13 @@ Provide thorough technical analysis focused exclusively on HIGH/CRITICAL securit
 			using var cts = new System.Threading.CancellationTokenSource();
 			cts.CancelAfter(TimeSpan.FromMinutes(10)); // 10 minute timeout
 
-			// Try GPT-5 Responses API first, fallback to Chat Completions
+			// Try Responses API first, fallback to Chat Completions
 			object requestBody;
 			string endpoint;
-			
-			if (settings.OpenAIModel.StartsWith("gpt-5")) {
-				// Use GPT-5 Responses API
+
+			var useResponsesApi = UseOpenAIResponses(settings.OpenAIModel);
+			if (useResponsesApi) {
+				// Use Responses API
 				var systemPrompt = GetSystemPrompt();
 				requestBody = new {
 					model = settings.OpenAIModel,
@@ -554,6 +563,7 @@ Provide thorough technical analysis focused exclusively on HIGH/CRITICAL securit
 Before you analyze, explain your approach and what you'll be looking for.
 
 {prompt}",
+					max_output_tokens = settings.MaxTokens,
 						reasoning = new {
 							effort = "medium" // Good balance for code analysis
 						},
@@ -562,28 +572,28 @@ Before you analyze, explain your approach and what you'll be looking for.
 						}
 					};
 					endpoint = "https://api.openai.com/v1/responses";
-				} else {
-					// Use standard Chat Completions API for older models
-					var systemPrompt = GetSystemPrompt();
-					requestBody = new {
-						model = settings.OpenAIModel,
-						messages = new[] {
-							new {
-								role = "system",
-								content = systemPrompt
-							},
-							new {
-								role = "user", 
-								content = $@"Analyze the following code and provide detailed analysis:
+			} else {
+				// Use standard Chat Completions API for older models
+				var systemPrompt = GetSystemPrompt();
+				requestBody = new {
+					model = settings.OpenAIModel,
+					messages = new[] {
+						new {
+							role = "system",
+							content = systemPrompt
+						},
+						new {
+							role = "user", 
+							content = $@"Analyze the following code and provide detailed analysis:
 
 {prompt}"
-							}
-						},
-						max_tokens = settings.MaxTokens,
-						temperature = settings.Temperature
-					};
-					endpoint = "https://api.openai.com/v1/chat/completions";
-				}
+						}
+					},
+					max_tokens = settings.MaxTokens,
+					temperature = settings.Temperature
+				};
+				endpoint = "https://api.openai.com/v1/chat/completions";
+			}
 
 				var json = JsonConvert.SerializeObject(requestBody);
 				var content = new StringContent(json, Encoding.UTF8, "application/json");
@@ -597,16 +607,16 @@ Before you analyze, explain your approach and what you'll be looking for.
 				if (!response.IsSuccessStatusCode) {
 					try {
 						var errorObj = JsonConvert.DeserializeObject<ErrorResponse>(responseText);
-						return $"❌ **GPT-5 API Error**: {errorObj?.Error?.Message ?? responseText}";
+						return $"❌ **OpenAI API Error**: {errorObj?.Error?.Message ?? responseText}";
 					} catch {
-						return $"❌ **GPT-5 API Error**: {responseText}";
+						return $"❌ **OpenAI API Error**: {responseText}";
 					}
 				}
 
 				try {
 									// Parse response based on which API was used
-				if (settings.OpenAIModel.StartsWith("gpt-5")) {
-					// GPT-5 Responses API format - parse with proper data structures
+				if (useResponsesApi) {
+					// Responses API format - parse with proper data structures
 					try {
 						var responseData = JsonConvert.DeserializeObject<GPTFullResponse>(responseText);
 						
@@ -631,7 +641,7 @@ Before you analyze, explain your approach and what you'll be looking for.
 						}
 						
 						System.Diagnostics.Debug.WriteLine($"ChatAnalyzer: Could not extract text from any output items");
-						return $"✅ **GPT-5 Response received but could not extract text**\n\nRaw response:\n{responseText}";
+						return $"✅ **OpenAI response received but could not extract text**\n\nRaw response:\n{responseText}";
 					}
 					catch (JsonException ex) {
 						return $"❌ **Error parsing OpenAI response**: {ex.Message}\n\n**Raw response for debugging:**\n{responseText}";
@@ -654,9 +664,123 @@ Before you analyze, explain your approach and what you'll be looking for.
 			return $"❌ **Request Canceled**: The request was canceled unexpectedly.\n\n**Try:**\n• Check your internet connection\n• Verify your OpenAI API key is valid\n• Select smaller code sections\n\n**Debug info:** Estimated tokens: {EstimateTokenCount(prompt):N0}";
 		}
 		catch (Exception ex) {
-			return $"❌ **GPT-5 API Error**: {ex.Message}\n\nPlease check your API key and try again.";
+			return $"❌ **OpenAI API Error**: {ex.Message}\n\nPlease check your API key and try again.";
 		}
 	}
+
+		private async Task<string> CallClaudeAsync(string prompt) {
+			try {
+				if (string.IsNullOrWhiteSpace(settings.ClaudeApiKey)) {
+					return "❌ **Claude API not configured**\n\nPlease configure your Claude API key in settings.";
+				}
+
+				var systemPrompt = GetSystemPrompt();
+				var requestBody = new {
+					model = settings.ClaudeModel,
+					max_tokens = settings.MaxTokens,
+					temperature = settings.Temperature,
+					system = systemPrompt,
+					messages = new[] {
+						new {
+							role = "user",
+							content = $"Analyze the following code and provide detailed analysis:\n\n{prompt}"
+						}
+					}
+				};
+
+				httpClient.DefaultRequestHeaders.Clear();
+				httpClient.DefaultRequestHeaders.Add("x-api-key", settings.ClaudeApiKey);
+				httpClient.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
+
+				var json = JsonConvert.SerializeObject(requestBody);
+				var content = new StringContent(json, Encoding.UTF8, "application/json");
+				var response = await httpClient.PostAsync("https://api.anthropic.com/v1/messages", content);
+				var responseText = await response.Content.ReadAsStringAsync();
+
+				if (!response.IsSuccessStatusCode) {
+					try {
+						var errorObj = JsonConvert.DeserializeObject<ClaudeErrorResponse>(responseText);
+						return $"❌ **Claude API Error**: {errorObj?.Error?.Message ?? responseText}";
+					}
+					catch {
+						return $"❌ **Claude API Error**: {responseText}";
+					}
+				}
+
+				try {
+					var responseData = JsonConvert.DeserializeObject<ClaudeResponse>(responseText);
+					var text = responseData?.Content?.FirstOrDefault(item => item.Type == "text")?.Text;
+					return text ?? $"✅ **Claude response received but could not extract text**\n\nRaw response:\n{responseText}";
+				}
+				catch (JsonException ex) {
+					return $"❌ **Error parsing Claude response**: {ex.Message}\n\n**Raw response for debugging:**\n{responseText}";
+				}
+			}
+			catch (Exception ex) {
+				return $"❌ **Claude API Error**: {ex.Message}\n\nPlease check your API key and try again.";
+			}
+		}
+
+		private async Task<string> CallGeminiAsync(string prompt) {
+			try {
+				if (string.IsNullOrWhiteSpace(settings.GeminiApiKey)) {
+					return "❌ **Gemini API not configured**\n\nPlease configure your Gemini API key in settings.";
+				}
+
+				var systemPrompt = GetSystemPrompt();
+				var requestBody = new {
+					systemInstruction = new {
+						parts = new[] {
+							new { text = systemPrompt }
+						}
+					},
+					contents = new[] {
+						new {
+							role = "user",
+							parts = new[] {
+								new { text = $"Analyze the following code and provide detailed analysis:\n\n{prompt}" }
+							}
+						}
+					},
+					generationConfig = new {
+						maxOutputTokens = settings.MaxTokens,
+						temperature = settings.Temperature
+					}
+				};
+
+				httpClient.DefaultRequestHeaders.Clear();
+				var json = JsonConvert.SerializeObject(requestBody);
+				var content = new StringContent(json, Encoding.UTF8, "application/json");
+				var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{settings.GeminiModel}:generateContent?key={settings.GeminiApiKey}";
+				var response = await httpClient.PostAsync(endpoint, content);
+				var responseText = await response.Content.ReadAsStringAsync();
+
+				if (!response.IsSuccessStatusCode) {
+					try {
+						var errorObj = JsonConvert.DeserializeObject<GeminiErrorResponse>(responseText);
+						return $"❌ **Gemini API Error**: {errorObj?.Error?.Message ?? responseText}";
+					}
+					catch {
+						return $"❌ **Gemini API Error**: {responseText}";
+					}
+				}
+
+				try {
+					var responseData = JsonConvert.DeserializeObject<GeminiResponse>(responseText);
+					var text = responseData?.Candidates?
+						.FirstOrDefault()?
+						.Content?.Parts?
+						.FirstOrDefault()?.Text;
+					return text ?? $"✅ **Gemini response received but could not extract text**\n\nRaw response:\n{responseText}";
+				}
+				catch (JsonException ex) {
+					return $"❌ **Error parsing Gemini response**: {ex.Message}\n\n**Raw response for debugging:**\n{responseText}";
+				}
+			}
+			catch (Exception ex) {
+				return $"❌ **Gemini API Error**: {ex.Message}\n\nPlease check your API key and try again.";
+			}
+		}
 
 	private int EstimateTokenCount(string text) {
 		// More accurate token estimation for OpenAI models
@@ -679,6 +803,24 @@ Before you analyze, explain your approach and what you'll be looking for.
 		} else {
 			return "You are an expert security analyst specializing in reverse engineering, vulnerability analysis, and .NET/mono code analysis. Analyze the following code and provide detailed, technical analysis focused on security vulnerabilities and exploits.";
 		}
+	}
+
+	private string GetProviderDisplayName() {
+		return settings.Provider switch {
+			"Claude" => "Claude",
+			"Gemini" => "Gemini",
+			_ => "OpenAI",
+		};
+	}
+
+	static bool UseOpenAIResponses(string model) {
+		if (string.IsNullOrWhiteSpace(model)) {
+			return true;
+		}
+
+		return model.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase)
+			|| model.StartsWith("gpt-4o", StringComparison.OrdinalIgnoreCase)
+			|| model.StartsWith("gpt-4.1", StringComparison.OrdinalIgnoreCase);
 	}
 
 		public void Dispose() {
@@ -756,5 +898,48 @@ Before you analyze, explain your approach and what you'll be looking for.
 	public class ErrorDetail {
 		[JsonProperty("message")]
 		public string Message { get; set; }
+	}
+
+	public class ClaudeResponse {
+		[JsonProperty("content")]
+		public ClaudeContent[] Content { get; set; }
+	}
+
+	public class ClaudeContent {
+		[JsonProperty("type")]
+		public string Type { get; set; }
+
+		[JsonProperty("text")]
+		public string Text { get; set; }
+	}
+
+	public class ClaudeErrorResponse {
+		[JsonProperty("error")]
+		public ErrorDetail Error { get; set; }
+	}
+
+	public class GeminiResponse {
+		[JsonProperty("candidates")]
+		public GeminiCandidate[] Candidates { get; set; }
+	}
+
+	public class GeminiCandidate {
+		[JsonProperty("content")]
+		public GeminiContent Content { get; set; }
+	}
+
+	public class GeminiContent {
+		[JsonProperty("parts")]
+		public GeminiPart[] Parts { get; set; }
+	}
+
+	public class GeminiPart {
+		[JsonProperty("text")]
+		public string Text { get; set; }
+	}
+
+	public class GeminiErrorResponse {
+		[JsonProperty("error")]
+		public ErrorDetail Error { get; set; }
 	}
 }
